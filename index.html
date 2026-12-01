@@ -260,9 +260,9 @@ footer{padding:14px 24px 30px;font-family:var(--mono);font-size:14px;color:#555;
     <div class="sec-h"><span class="no">02</span><h2>六层筛选漏斗</h2><span class="desc" id="fun-desc">2026-11 期次 · 全 A → 43 只 · 横条按 5,565 等比</span></div>
     <div id="funnel"></div>
     <div class="fnotes">
-      <span class="label">一致预期上涨 · 剔除明细（数据源 pool.dropped）</span>
+      <span class="label">期中剔除明细（扭亏 / OCF / 预期，数据源本期 dropped）</span>
       <div class="list" id="dropped"></div>
-      <span class="label">减持过滤 · 剔除明细（数据源 pool.reduct）</span>
+      <span class="label">再平衡减持明细（数据源本期 orders）</span>
       <div class="list" id="reduct"></div>
     </div>
   </section>
@@ -303,7 +303,7 @@ footer{padding:14px 24px 30px;font-family:var(--mono);font-size:14px;color:#555;
   </section>
 
   <section class="cell s12">
-    <div class="sec-h"><span class="no">06</span><h2>真实月线回测</h2><span class="desc">东财前复权月 K · 2026-11-24 拉取 · 同一批 9 只，只换仓位规则 · 已扣费</span></div>
+    <div class="sec-h"><span class="no">06</span><h2>真实月线回测</h2><span class="desc">东财前复权月 K · 2026-11-24 拉取 · 2026-04 首期建仓 9 只（历史研究，与当前持仓无关）· 只换仓位规则 · 已扣费</span></div>
     <div class="bt-grid">
       <div>
         <div class="bt-tabs" id="btTabs" role="tablist"></div>
@@ -559,15 +559,21 @@ function renderOrders(i){
 }
 
 /* ---------- 02 funnel（2026-11 期次快照） ---------- */
-var FN=[['全 A 股',5565],['主板 · 5 < PE ≤ 20',804],['财务三条件',78],['扭亏剔除',63],['一致预期上涨',44],['减持过滤',43]];
+var LP=PERIODS[PERIODS.length-1],LPf=(LP&&LP.funnel)||{};
+var FN=[['全 A 股',(LP&&LP.universe)||5565],['主板 · 5 < PE ≤ 20',LPf.blue_cand||'—'],['财务三条件',LPf.blue_fin||'—'],['扭亏 + 一致预期上涨',LPf.blue_up||'—'],['减持/质押过滤',LPf.blue_clean||'—']];
 $('funnel').innerHTML=FN.map(function(f,i){
   var ratio=f[1]/FN[0][1]*100,drop=i?FN[i-1][1]-f[1]:null;
   return '<div class="frow"><div class="fn">'+f[0]+'</div><div class="ftrack"><div class="fbar" style="width:'+ratio.toFixed(2)+'%"></div></div>'
    +'<div class="fc'+(i===FN.length-1?' last':'')+'">'+int(f[1])+'</div>'
    +'<div class="fd"><span>留存 '+(f[1]<500?ratio.toFixed(2):ratio.toFixed(1))+'%</span>'+(drop!=null?'<span>本层 −'+int(drop)+'</span>':'<span>起点</span>')+'</div></div>';
 }).join('');
-$('fun-desc').textContent='2026-11 期次快照 · 全 A → 43 只 → PE 降序取 5 · 每月重跑';
-if(P&&P.pool){
+$('fun-desc').textContent=(LP?LP.asof.slice(0,7):'2026-11')+' 期次快照 · 全 A → '+(LPf.blue_clean||43)+' 只 → PE 降序取 5 · 每月重跑';
+if(LP&&LP.dropped){
+  var dr=[].concat(LP.dropped.blue||[],LP.dropped.growth||[]);
+  $('dropped').innerHTML=dr.length?dr.map(function(d){var rs=String(d.reason||'').split('：')[0]||'剔除';return '<span>'+esc(d.name)+' <span class="r neg">'+esc(rs)+'</span></span>';}).join('<span class="r"> · </span>'):'—';
+  var red=(LP.orders||[]).filter(function(o){return /减持/.test(o.reason||'');}).map(function(o){return (o.name&&!/^\d{6}$/.test(o.name))?o.name:(NAME[o.code]||o.code);});
+  $('reduct').innerHTML=red.length?red.map(function(n){return '<span>'+esc(n)+' <span class="r">减持</span></span>';}).join('<span class="r"> · </span>'):'—（本期无减持再平衡）';
+}else if(P&&P.pool){
   function nameOf(code){var hit=(P.pool.blue||[]).filter(function(p){return p[0]===code});return hit.length?hit[0][1]:code;}
   var dropped=P.pool.dropped||[],red=(P.pool.reduct||[]).map(nameOf);
   $('dropped').innerHTML=dropped.length?dropped.map(function(d){var neg=/^-/.test(d[2]);return '<span>'+esc(d[1])+' <span class="r'+(neg?' neg':'')+'">'+esc(d[2])+'</span></span>';}).join('<span class="r"> · </span>'):'—';
@@ -586,11 +592,27 @@ $('ledger').innerHTML=MS.map(function(m,i){
 td_pos();
 function td_pos(){$('ledger').querySelectorAll('td.up').forEach(function(t){t.style.color='var(--up)';t.style.fontWeight='700';});$('ledger').querySelectorAll('td.dn').forEach(function(t){t.style.color='var(--dn)';t.style.fontWeight='700';});}
 var wins=MS.filter(function(m,i){return i>0&&m.ret>0}).length,losses=MS.filter(function(m,i){return i>0&&m.ret<0}).length;
-var best=MS.slice(1).sort(function(a,b){return b.ret-a.ret})[0],worst=MS.slice(1).sort(function(a,b){return a.ret-b.ret})[0];
+var best=MS.slice(1).sort(function(a,b){return b.ret-a.ret})[0]||{date:MS[0].date,ret:0},worst=MS.slice(1).sort(function(a,b){return a.ret-b.ret})[0]||{date:MS[0].date,ret:0};
 $('ledger-sum').innerHTML='累计损益 <b>'+money(EQNOW-1e6)+'</b>（'+pct((NAVNOW-1)*100,1)+'）· 最大回撤 <b>'+pct(mdd*100)+'</b> · '+wins+' 期正 / '+losses+' 期负 · 最好 '+best.date.slice(0,7)+' '+pct(best.ret*100)+'，最差 '+worst.date.slice(0,7)+' '+pct(worst.ret*100)+' · 累计换手 '+money(sumTo)+' = 本金 '+(sumTo/1e6).toFixed(1)+' 倍，成本 '+money(sumCost)+'（期末权益 '+pct(sumCost/lastM.equity*100,2)+'）'+(LV.replay?' · <b>历史回放</b>：'+LV.note:'');
 
 /* ---------- 04 估值（2026-11 期次） ---------- */
-if(P&&P.rows){
+if(LP&&LP.picks&&(LP.picks.blue||LP.picks.growth)){
+  function vRow2(r){
+    var peg=r.peg_px,up=(r.up==null?null:r.up*100);
+    var scale=Math.max(r.target||0,peg||0,r.price||0)*1.08,pegUp=(peg!=null&&r.price)?(peg/r.price-1)*100:null,mark=(r.price/scale*100).toFixed(2),eps=(r.pe&&r.price)?r.price/r.pe:null,e27=(r.target!=null&&r.fair_pe)?r.target/r.fair_pe:null;
+    return '<div class="vhead"><b>'+esc(r.name)+'</b><span class="code">'+r.code+'</span><span class="tag'+(r.side==='growth'?' g':'')+'">'+(r.side==='blue'?'蓝筹':'成长')+'</span><span class="label">'+esc(r.ind||'')+'</span><span class="px">建仓价 <b>'+(r.price!=null?r.price.toFixed(2):'—')+'</b></span></div>'
+    +'<div class="vline"><span class="label">目标价</span><div class="vtrack"><div class="vfill" style="width:'+((r.target||0)/scale*100).toFixed(2)+'%;background:#000"></div><div class="vmark" style="left:'+mark+'%"></div></div>'
+    +'<div class="vnum">'+(r.target!=null?r.target.toFixed(2):'—')+'<span class="pill '+(up!=null?posNeg(up):'')+'">'+(up!=null?pct(up,0):'—')+'</span></div><span class="vnote">'+(e27!=null?'2027E EPS '+e27.toFixed(2)+' × 合理 PE '+(r.fair_pe||0).toFixed(1)+'×':'—')+'</span></div>'
+    +'<div class="vline"><span class="label">PEG 价</span><div class="vtrack"><div class="vfill" style="width:'+(peg!=null?(peg/scale*100).toFixed(2):0)+'%;background:#0000EE"></div><div class="vmark" style="left:'+mark+'%"></div></div>'
+    +'<div class="vnum">'+(peg!=null?peg.toFixed(2):'—')+'<span class="pill '+(pegUp!=null?posNeg(pegUp):'')+'">'+(pegUp!=null?pct(pegUp,0):'—')+'</span></div><span class="vnote">G '+(r.g_user!=null?r.g_user+'%':'—')+' × EPS '+(eps!=null?eps.toFixed(2):'—')+'（PEG = 1）</span></div>';
+  }
+  var vb=LP.picks.blue||[],vg=LP.picks.growth||[];
+  var gByInd={};vg.forEach(function(r){if(r.g_user!=null)gByInd[r.ind]=r.g_user;});
+  var gTxt=Object.keys(gByInd).map(function(k){return k+' '+gByInd[k]+'%';}).join(' / ');
+  $('val').innerHTML='<div class="vg"><span class="label">蓝筹 · '+vb.length+' 只 · G = 5%（固定）· '+LP.asof.slice(0,7)+' 期次</span>'+vb.map(vRow2).join('')+'</div>'
+   +'<div class="vg"><span class="label">成长 · '+vg.length+' 只 · G = 行业中位数（'+gTxt+'）</span>'+vg.map(vRow2).join('')+'</div>';
+  var s4=document.querySelector('.s7 .sec-h .desc');if(s4)s4.textContent=LP.asof.slice(0,7)+' 期次目标价 vs PEG 价 · 竖线 = 建仓价 · 蓝筹 G = 5%，成长 G = 行业中位数';
+}else if(P&&P.rows){
   var R=P.rows,blue=R.filter(function(r){return r.tag==='blue'}),growth=R.filter(function(r){return r.tag==='growth'});
   function vRow(r){
     var scale=Math.max(r.target,r.peg_px,r.price)*1.08,pegUp=(r.peg_px/r.price-1)*100,mark=(r.price/scale*100).toFixed(2),eps=r.price/r.pe;
@@ -607,14 +629,15 @@ if(P&&P.rows){
 }
 
 /* ---------- 05b 权重漂移（真实：首期 → 最新） ---------- */
-var drift=CODES.map(function(c){var a=firstM.holdings[c],b=lastM.holdings[c];return {c:c,a:a,b:b,d:(b.w-a.w)*100};});
-var maxD=Math.max.apply(null,drift.map(function(d){return Math.abs(d.d)}));
+var CURm=VM||lastM;
+var drift=CODES.map(function(c){var a=firstM.holdings[c]||{w:0,shares:0},b=CURm.holdings[c]||{w:0,shares:0};return {c:c,a:a,b:b,d:(b.w-a.w)*100,hA:!!firstM.holdings[c],hB:!!CURm.holdings[c]};});
+var maxD=Math.max.apply(null,drift.map(function(d){return Math.abs(d.d)}))||1;
 $('drift').innerHTML=drift.map(function(d){
-  return '<tr><td class="l mono d-code">'+d.c+'</td><td class="l">'+esc(NAME[d.c])+'</td><td>'+wpct(d.a.w)+'</td><td><b>'+wpct(d.b.w)+'</b></td>'
+  return '<tr><td class="l mono d-code">'+d.c+'</td><td class="l">'+esc(NAME[d.c]||d.c)+'</td><td>'+(d.hA?wpct(d.a.w):'—')+'</td><td><b>'+(d.hB?wpct(d.b.w):'已清仓')+'</b></td>'
    +'<td><span class="bar '+posNeg(d.d)+'" style="width:'+(Math.abs(d.d)/maxD*60).toFixed(1)+'px"></span>'+pct(d.d,2)+'</td>'
-   +'<td class="mono d-sh">'+int(d.a.shares)+' → '+int(d.b.shares)+'</td></tr>';
+   +'<td class="mono d-sh">'+(d.hA?int(d.a.shares):'—')+' → '+(d.hB?int(d.b.shares):'已清仓')+'</td></tr>';
 }).join('');
-$('drift-sub').textContent=firstM.date+' → '+lastM.date+' · 真实结算后再平衡';
+$('drift-sub').textContent=firstM.date+' → '+CURm.date+' · 真实结算后再平衡';
 
 /* ---------- 05 风险 ---------- */
 var peakM=MS.slice().sort(function(a,b){return b.nav-a.nav})[0];
@@ -625,7 +648,7 @@ var items=[
  ['再平衡代价','累计换手 '+money(sumTo)+'（本金 '+(sumTo/1e6).toFixed(1)+' 倍），成本 '+money(sumCost)+'；「按剩余空间再平衡」持续减仓涨得多的标的、加仓滞涨的，单边趋势下会跑输持有：首期 → 最新，'+cutD.map(function(d){return esc(NAME[d.c])+' '+pct(d.d,1)+' 个百分点';}).join('、')+' 被减，'+addD.map(function(d){return esc(NAME[d.c])+' '+pct(d.d,1)+' 个百分点';}).join('、')+' 被加。'],
  ['模拟对照','首屏虚线是原「12 个月模拟路径」（终值 '+(BH?BH.toFixed(3):'—')+'，基于一致预期 EPS 线性推至目标价），<b>不是预测</b>，只作结构对照；真实曲线与它的差距，就是「一致预期能否兑现」的代价。'],
  ['估值口径','PEG = 1 口径下 9 只的 PEG 价全部低于建仓价；目标价口径依赖 2027E 一致预期 EPS 与合理 PE（蓝筹上限 25×，成长上限 60×）。两口径之差，就是「一致预期能否兑现」的不确定性。'],
- ['集中度','成长端 4 只合计 '+wpct(CODES.filter(function(c){return SIDE[c]==='growth'}).reduce(function(a,c){return a+lastM.holdings[c].w},0),1)+'，单一标的（如联讯仪器 2026E EPS = 2025A 的 8.6 倍）大幅回撤会直接传导到组合净值；沃顿科技仅 1 家机构覆盖。'],
+ ['集中度','成长端 4 只合计 '+wpct(CODES.filter(function(c){return SIDE[c]==='growth'}).reduce(function(a,c){return a+((CURm.holdings[c]||{}).w||0)},0),1)+'，单一标的（如联讯仪器 2026E EPS = 2025A 的 8.6 倍）大幅回撤会直接传导到组合净值；沃顿科技仅 1 家机构覆盖。'],
  ['配色约定','按 A 股惯例：<b style="color:var(--up)">红 = 涨 / 正收益</b>，<b style="color:var(--dn)">绿 = 跌 / 负收益</b>；黑白仅作结构与对照，不带涨跌含义。']
 ];
 $('risk').innerHTML=items.map(function(it){return '<li><span class="label">'+it[0]+'</span><p>'+it[1]+'</p></li>';}).join('');
