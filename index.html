@@ -343,19 +343,20 @@ function posNeg(x){return x>=0?'up':'dn';}
 /* ---------- 真实数据：LIVE ---------- */
 var MS=LV.months,N=MS.length,lastM=MS[N-1],firstM=MS[0];
 var CODES=LV.codes,NAME=LV.name,TGT=LV.target;
-var SIDE={};(LV.periods[LV.periods.length-1].picks.blue||[]).forEach(function(p){SIDE[p.code]='blue'});(LV.periods[LV.periods.length-1].picks.growth||[]).forEach(function(p){SIDE[p.code]='growth'});
+var SIDE={},INDu={};LV.periods.forEach(function(per){['blue','growth'].forEach(function(sd){(per.picks[sd]||[]).forEach(function(p){SIDE[p.code]=sd;INDu[p.code]=p.ind;NAME[p.code]=NAME[p.code]||p.name;});});});
 var PERIODS=LV.periods;
 /* 每日盯市：月点（调仓日结算）+ 日点（收盘盯市）合并时间轴 */
 var MDATES={};MS.forEach(function(m){MDATES[m.date]=1;});
+var DOVR={};(LV.daily||[]).forEach(function(r){if(MDATES[r.date])DOVR[r.date]=r;});
 var D=(LV.daily||[]).filter(function(r){return !MDATES[r.date];});
 var DL=LV.daily_last||null;
-var CURVE=MS.map(function(m,i){return{d:m.date,v:m.nav,mi:i};}).concat(D.map(function(r){return{d:r.date,v:r.nav,mi:-1};})).sort(function(a,b){return a.d<b.d?-1:1;});
+var CURVE=MS.map(function(m,i){var o=DOVR[m.date];return{d:m.date,v:o?o.nav:m.nav,mi:i};}).concat(D.map(function(r){return{d:r.date,v:r.nav,mi:-1};})).sort(function(a,b){return a.d<b.d?-1:1;});
 var NAVNOW=DL?DL.nav:lastM.nav, EQNOW=DL?DL.equity:lastM.equity;
 var VM=DL?{date:DL.date,nav:DL.nav,equity:DL.equity,cash:DL.cash,pnl:DL.pnl_day,ret:DL.ret_day,turnover:0,trade_cost:0,orders:[],holdings:DL.holdings,daily:1}:null;
 var TOP=VM?N:N-1;
 /* 目标价 / 行业 / PE 从 PORT（2026-11 期次）补齐 */
 var PR={};(P&&P.rows||[]).forEach(function(r){PR[r.code]=r;});
-var IND={};CODES.forEach(function(c){IND[c]=PR[c]?PR[c].ind:'';});
+var IND={};CODES.forEach(function(c){IND[c]=INDu[c]||(PR[c]?PR[c].ind:'');});
 var SIM=P&&P.ledger?P.ledger:null;      /* 模拟 12 个月（对照） */
 var SIMNAV=P&&P.nav?P.nav:null;          /* 模拟买入持有 */
 var BH=SIMNAV?SIMNAV[SIMNAV.length-1]:null;
@@ -369,7 +370,9 @@ var nBuys=MS.reduce(function(a,m){return a+m.orders.filter(function(o){return o.
 
 /* ---------- nav ---------- */
 $('nav-date').textContent=LV.daily_end||LV.end;$('nav-cap').textContent=money(1000000);
-var nB=CODES.filter(function(c){return SIDE[c]==='blue'}).length,nG=CODES.length-nB;
+var CURh=Object.keys((VM||lastM).holdings);
+var nBc=CURh.filter(function(c){return SIDE[c]!=='growth'}).length,nGc=CURh.length-nBc;
+var nB=CODES.filter(function(c){return SIDE[c]==='blue'}).length,nG=CODES.filter(function(c){return SIDE[c]==='growth'}).length;
 $('nav-n').textContent=CODES.length+' 只（蓝筹 '+nB+' / 成长 '+nG+'）';
 $('ft-date').textContent=LV.daily_end||LV.end;
 
@@ -381,16 +384,16 @@ if(DL){$('daychg').innerHTML='<div class="dv '+(DL.ret_day>=0?'up':'dn')+'">当�
 else{$('daychg').style.display='none';}
 $('stat-ret').textContent=pct((NAVNOW-1)*100,1);$('stat-ret').style.color=NAVNOW>=1?'var(--up)':'var(--dn)';
 $('stat-eq').textContent=money(EQNOW);
-$('stat-n').innerHTML=N+' 期<small>'+money(lastM.cash)+'</small>';
+$('stat-n').innerHTML=N+' 期<small>'+money((VM||lastM).cash)+'</small>';
 if(D){$('chart-hl').textContent='净值曲线 · 月点=调仓日结算 · 日点=收盘盯市 · 黑线 = 真实 · 虚线 = 模拟对照';}
 $('stat-bh').textContent=BH?BH.toFixed(3):'—';
-$('hero-sub').innerHTML=(LV.replay?'<b>历史回放</b>：持仓固定为 2026-11 期次筛出的 9 只，价格与结算全部真实，选股非逐月点时<br>':'每月首个交易日重跑六层筛选，掉出池子卖出、新进买入<br>')+'蓝筹 '+nB+' 只压估值，成长 '+nG+' 只押增速 · 最大回撤 <b>'+pct(mdd*100)+'</b> · 累计成本 '+money(sumCost);
+$('hero-sub').innerHTML=(LV.replay?'<b>历史回放</b>：持仓固定为 2026-11 期次筛出的 9 只，价格与结算全部真实，选股非逐月点时<br>':'每月首个交易日重跑六层筛选，掉出池子卖出、新进买入<br>')+'蓝筹 '+nBc+' 只压估值，成长 '+nGc+' 只押增速 · 最大回撤 <b>'+pct(mdd*100)+'</b> · 累计成本 '+money(sumCost);
 if(LV.replay){$('hero-sub').title=LV.note;}
 
 /* 哑铃条：最新一期权重 */
 function bbRender(m){
   var hd=m.holdings,eq=m.equity;
-  var b=CODES.filter(function(c){return SIDE[c]==='blue'}),g=CODES.filter(function(c){return SIDE[c]==='growth'});
+  var b=Object.keys(hd).filter(function(c){return SIDE[c]!=='growth'}),g=Object.keys(hd).filter(function(c){return SIDE[c]==='growth'});
   $('bbbar').innerHTML=b.map(function(c){return '<i class="b" style="width:'+(hd[c].amt/eq*100).toFixed(2)+'%" title="'+esc(NAME[c])+'"></i>';}).join('')
    +g.map(function(c){return '<i class="g" style="width:'+(hd[c].amt/eq*100).toFixed(2)+'%" title="'+esc(NAME[c])+'"></i>';}).join('')
    +'<i class="c" style="width:'+(m.cash/eq*100).toFixed(2)+'%" title="现金"></i>';
@@ -482,29 +485,34 @@ function heroHl(i){
 }
 
 /* ---------- 01 持仓：按期快照 ---------- */
-var maxW=Math.max.apply(null,MS.map(function(m){return Math.max.apply(null,CODES.map(function(c){return m.holdings[c].w}));}));
-var maxUp=Math.max.apply(null,CODES.map(function(c){return Math.abs(TGT[c]/firstM.holdings[c].px-1)}));
+var maxW=0.01;MS.forEach(function(m){Object.keys(m.holdings).forEach(function(k){maxW=Math.max(maxW,m.holdings[k].w||0);});});
+var firstPx={};MS.forEach(function(m){Object.keys(m.holdings).forEach(function(k){if(!(k in firstPx))firstPx[k]=m.holdings[k].px;});});
+var maxUp=0.05;CODES.forEach(function(c){if(TGT[c]&&firstPx[c]){maxUp=Math.max(maxUp,Math.abs(TGT[c]/firstPx[c]-1));}});
 function hRow(c,m,prev){
-  var h=m.holdings[c],d='';
-  if(prev&&prev.holdings[c].shares!==h.shares){d='<span class="chg-tag">'+(h.shares>prev.holdings[c].shares?'+':'')+int(h.shares-prev.holdings[c].shares)+' 股</span>';}
-  var up=TGT[c]/h.px-1;
-  return '<tr'+(d?' class="chg"':'')+'><td class="l mono">'+c+'</td><td class="l"><b>'+esc(NAME[c])+'</b>'+d+'</td><td class="l">'+esc(IND[c])+'</td>'
+  var h=m.holdings[c]||{w:0,shares:0,amt:0,px:0},d='';
+  var ph=prev?prev.holdings[c]:null;
+  if(ph&&ph.shares!==h.shares){d='<span class="chg-tag">'+(h.shares>ph.shares?'+':'')+int(h.shares-ph.shares)+' 股</span>';}
+  else if(!ph&&h.shares>0&&prev){d='<span class="chg-tag">新进</span>';}
+  var up=(TGT[c]&&h.px)?TGT[c]/h.px-1:null;
+  return '<tr'+(d?' class="chg"':'')+'><td class="l mono">'+c+'</td><td class="l"><b>'+esc(NAME[c]||c)+'</b>'+d+'</td><td class="l">'+esc(IND[c])+'</td>'
   +'<td><span class="bar bk" style="width:'+(h.w/maxW*84).toFixed(1)+'px"></span>'+wpct(h.w)+'</td>'
-  +'<td>'+money(h.amt)+'</td><td>'+int(h.shares)+'</td><td>'+h.px.toFixed(2)+'</td>'
-  +'<td><b>'+TGT[c].toFixed(2)+'</b></td>'
-  +'<td><span class="bar '+posNeg(up)+'" style="width:'+(Math.abs(up)/maxUp*84).toFixed(1)+'px"></span>'+pct(up)+'</td></tr>';
+  +'<td>'+money(h.amt)+'</td><td>'+int(h.shares)+'</td><td>'+(h.px?h.px.toFixed(2):'—')+'</td>'
+  +'<td><b>'+(TGT[c]?TGT[c].toFixed(2):'—')+'</b></td>'
+  +'<td><span class="bar '+posNeg(up||0)+'" style="width:'+(up!=null?Math.abs(up)/maxUp*84:0).toFixed(1)+'px"></span>'+(up!=null?pct(up):'—')+'</td></tr>';
 }
 function mRow(c,m,prev){
-  var h=m.holdings[c],d='';
-  if(prev&&prev.holdings[c].shares!==h.shares){d='<span class="chg-tag">'+(h.shares>prev.holdings[c].shares?'+':'')+int(h.shares-prev.holdings[c].shares)+' 股</span>';}
-  var up=TGT[c]/h.px-1;
-  return '<div class="mitem"><div class="r1"><b>'+esc(NAME[c])+'</b>'+d+'<span class="mono" style="font-size:12px;color:#555">'+c+' · '+esc(IND[c])+'</span><span class="up"><span class="pill '+posNeg(up)+'">'+pct(up)+'</span></span></div>'
+  var h=m.holdings[c]||{w:0,shares:0,amt:0,px:0},d='';
+  var ph=prev?prev.holdings[c]:null;
+  if(ph&&ph.shares!==h.shares){d='<span class="chg-tag">'+(h.shares>ph.shares?'+':'')+int(h.shares-ph.shares)+' 股</span>';}
+  else if(!ph&&h.shares>0&&prev){d='<span class="chg-tag">新进</span>';}
+  var up=(TGT[c]&&h.px)?TGT[c]/h.px-1:null;
+  return '<div class="mitem"><div class="r1"><b>'+esc(NAME[c]||c)+'</b>'+d+'<span class="mono" style="font-size:12px;color:#555">'+c+' · '+esc(IND[c])+'</span><span class="up"><span class="pill '+posNeg(up||0)+'">'+(up!=null?pct(up):'—')+'</span></span></div>'
   +'<div class="r2"><span class="mtrack"><span class="bar bk" style="width:'+(h.w/maxW*100).toFixed(1)+'%"></span></span><span>权重 '+wpct(h.w)+'</span></div>'
-  +'<div class="r3"><span>金额 <b>'+money(h.amt)+'</b></span><span>股数 '+int(h.shares)+'</span><span>价格 '+h.px.toFixed(2)+'</span><span>目标价 <b>'+TGT[c].toFixed(2)+'</b></span><span>剩余 '+pct(up)+'</span></div></div>';
+  +'<div class="r3"><span>金额 <b>'+money(h.amt)+'</b></span><span>股数 '+int(h.shares)+'</span><span>价格 '+(h.px?h.px.toFixed(2):'—')+'</span><span>目标价 <b>'+(TGT[c]?TGT[c].toFixed(2):'—')+'</b></span><span>剩余 '+(up!=null?pct(up):'—')+'</span></div></div>';
 }
 function group(t,label){return '<tr class="g"><td colspan="9"><b>'+t+'</b>'+label+'</td></tr>';}
 function renderHold(i){
-  mi=i;var m=(i===N&&VM)?VM:MS[i],prev=i>0?MS[i-1]:null,hd=m.holdings;
+  mi=i;var m=(i===N&&VM)?VM:MS[i],prev=i>0?MS[i-1]:null,hd=m.holdings,held=Object.keys(hd);
   $('mRange').max=TOP;$('mRange').value=i;$('mPrev').disabled=i===0;$('mNext').disabled=i===TOP;
   $('mMonth').textContent=m.date;$('mNav').textContent=m.nav.toFixed(3);$('mEq').textContent=money(m.equity);
   if(m.daily){
@@ -513,9 +521,9 @@ function renderHold(i){
     $('holdSub').textContent=VM.date+' 盯市持仓 · 现价=当日收盘（停牌=最近收盘计价）';
   }else{
   $('mChg').innerHTML=i===0?'<b>建仓</b> · 换手 '+money(m.turnover)+' · 成本 '+money(m.trade_cost):'<b>'+m.orders.length+' 笔调仓</b> · 换手 '+money(m.turnover)+' · 成本 '+money(m.trade_cost)+' · 当期 '+pct(m.ret*100);
-  $('holdSub').textContent=m.date+' 调仓后持仓 · '+CODES.length+' 只 · 横条按全程最大权重等比 · 变动行标 ±股数';
+  $('holdSub').textContent=m.date+' 调仓后持仓 · '+held.length+' 只 · 横条按全程最大权重等比 · 变动行标 ±股数（新进标「新进」）';
   }
-  var b=CODES.filter(function(c){return SIDE[c]==='blue'}),g=CODES.filter(function(c){return SIDE[c]==='growth'});
+  var b=held.filter(function(c){return SIDE[c]!=='growth'}),g=held.filter(function(c){return SIDE[c]==='growth'});
   $('hold').innerHTML=group('蓝筹',b.length+' 只 · 低估值 · 5 < PE ≤ 20 · G = 5% · 按剩余空间再平衡')+b.map(function(c){return hRow(c,m,prev);}).join('')
    +group('成长',g.length+' 只 · 高增速 · G = 行业中位数 · 按剩余空间再平衡')+g.map(function(c){return hRow(c,m,prev);}).join('')
    +'<tr class="total"><td class="l" colspan="3">持仓合计</td><td>'+wpct((m.equity-m.cash)/m.equity)+'</td><td>'+money(m.equity-m.cash)+'</td><td colspan="4"></td></tr>'
@@ -574,12 +582,12 @@ $('ledger').innerHTML=MS.map(function(m,i){
    +'<td class="'+posNeg(m.pnl)+'">'+(i?money(m.pnl):'—')+'</td>'
    +'<td>'+(i?'<span class="bar '+posNeg(m.ret)+'" style="width:'+(Math.abs(m.ret)/maxRet*60).toFixed(1)+'px"></span>'+pct(m.ret*100):'<span style="color:#555">建仓</span>')+'</td>'
    +'<td class="col-to">'+money(m.turnover)+'</td><td class="col-to">'+money(m.trade_cost)+'</td><td class="l col-rb" style="font-family:var(--mono);font-size:14px;color:#555">'+(i===0?'建仓 ':'卖 '+ns+' 买 '+nb+' · '+m.orders.length+' 笔')+'</td></tr>';
-}).join('')+'<tr class="total"><td class="l" colspan="4">合计</td><td class="'+posNeg(lastM.equity-1e6)+'">'+money(lastM.equity-1e6)+'</td><td>'+pct((lastM.nav-1)*100)+'</td><td class="col-to">'+money(sumTo)+'</td><td class="col-to">'+money(sumCost)+'</td><td class="l col-rb" style="color:#555">'+nSells+' 卖 '+nBuys+' 买</td></tr>';
+}).join('')+'<tr class="total"><td class="l" colspan="4">合计</td><td class="'+posNeg(EQNOW-1e6)+'">'+money(EQNOW-1e6)+'</td><td>'+pct((NAVNOW-1)*100)+'</td><td class="col-to">'+money(sumTo)+'</td><td class="col-to">'+money(sumCost)+'</td><td class="l col-rb" style="color:#555">'+nSells+' 卖 '+nBuys+' 买</td></tr>';
 td_pos();
 function td_pos(){$('ledger').querySelectorAll('td.up').forEach(function(t){t.style.color='var(--up)';t.style.fontWeight='700';});$('ledger').querySelectorAll('td.dn').forEach(function(t){t.style.color='var(--dn)';t.style.fontWeight='700';});}
 var wins=MS.filter(function(m,i){return i>0&&m.ret>0}).length,losses=MS.filter(function(m,i){return i>0&&m.ret<0}).length;
 var best=MS.slice(1).sort(function(a,b){return b.ret-a.ret})[0],worst=MS.slice(1).sort(function(a,b){return a.ret-b.ret})[0];
-$('ledger-sum').innerHTML='累计损益 <b>'+money(lastM.equity-1e6)+'</b>（'+pct((lastM.nav-1)*100,1)+'）· 最大回撤 <b>'+pct(mdd*100)+'</b> · '+wins+' 期正 / '+losses+' 期负 · 最好 '+best.date.slice(0,7)+' '+pct(best.ret*100)+'，最差 '+worst.date.slice(0,7)+' '+pct(worst.ret*100)+' · 累计换手 '+money(sumTo)+' = 本金 '+(sumTo/1e6).toFixed(1)+' 倍，成本 '+money(sumCost)+'（期末权益 '+pct(sumCost/lastM.equity*100,2)+'）'+(LV.replay?' · <b>历史回放</b>：'+LV.note:'');
+$('ledger-sum').innerHTML='累计损益 <b>'+money(EQNOW-1e6)+'</b>（'+pct((NAVNOW-1)*100,1)+'）· 最大回撤 <b>'+pct(mdd*100)+'</b> · '+wins+' 期正 / '+losses+' 期负 · 最好 '+best.date.slice(0,7)+' '+pct(best.ret*100)+'，最差 '+worst.date.slice(0,7)+' '+pct(worst.ret*100)+' · 累计换手 '+money(sumTo)+' = 本金 '+(sumTo/1e6).toFixed(1)+' 倍，成本 '+money(sumCost)+'（期末权益 '+pct(sumCost/lastM.equity*100,2)+'）'+(LV.replay?' · <b>历史回放</b>：'+LV.note:'');
 
 /* ---------- 04 估值（2026-11 期次） ---------- */
 if(P&&P.rows){
